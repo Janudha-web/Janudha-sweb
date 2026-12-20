@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Pencil, Trash2, LoaderCircle, ImagePlus, X, Eye, RotateCcw } from "lucide-react";
+import { Plus, Pencil, Trash2, LoaderCircle, ImagePlus, X, Eye, RotateCcw, ChevronUp, ChevronDown } from "lucide-react";
 import { contentEndpoint, getPortfolioContent } from "./usePortfolioContent";
-import { skillIconOptions, skillThemeOptions, projectVisualOptions, sortContent } from "./content-model";
+import { skillIconOptions, skillThemeOptions, projectVisualOptions, sortContent, moveContent } from "./content-model";
 import { SkillCard, ProjectCard, skillIcons } from "./Portfolio";
 import { contentCache } from "./content-cache";
 
@@ -90,6 +90,22 @@ export default function AdminContent({ type }) {
     } catch (error) { failed(error); }
   }
 
+  async function move(item, position) {
+    if (state.busy || items.findIndex(entry => entry.id === item.id) + 1 === position) return;
+    const ordered = moveContent(items, item.id, position);
+    setState(old => ({ ...old, busy: "reorder", error: "", message: "" }));
+    try {
+      const data = await request(`${contentEndpoint}?type=${type}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reorder", ids: ordered.map(entry => entry.id) }),
+      });
+      setItems(data[type]);
+      contentCache.write(type, data[type]);
+      setState(old => ({ ...old, busy: "", message: `${item.title} moved to position ${position}. Order saved.` }));
+    } catch (error) { failed(error); }
+  }
+
   async function upload(event) {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -129,6 +145,7 @@ export default function AdminContent({ type }) {
     </div>
     {state.error && <div role="alert" className="mb-6 rounded-2xl bg-red-50 px-5 py-4 text-sm text-red-600">{state.error}{!draft && <button type="button" className="ml-3 inline-flex items-center gap-1 underline" onClick={() => setReload(old => old + 1)}><RotateCcw size={14}/>Retry</button>}</div>}
     {state.message && <p role="status" className="mb-6 rounded-2xl bg-green-50 px-5 py-4 text-sm text-green-700">{state.message}</p>}
+    {!draft && loaded && <p role="status" className="mb-5 text-sm text-black/50">{state.busy === "reorder" ? "Saving display order…" : "Move cards up or down, or choose any position. Changes save automatically."}</p>}
     {state.loading ? <div role="status" className="flex items-center gap-2 text-sm text-black/50"><LoaderCircle className="animate-spin text-blue" size={20}/>Loading {type}…</div> : draft ? <>
       <form onSubmit={save} className="rounded-[2rem] bg-white p-6 shadow-sm md:p-8">
         <fieldset disabled={!!state.busy} className="min-w-0 space-y-6 disabled:opacity-70">
@@ -163,13 +180,20 @@ export default function AdminContent({ type }) {
         </fieldset>
       </form>
       {preview && <section className="admin-content-preview mt-6 rounded-[2rem] bg-white p-6 md:p-8" aria-label="Content preview"><p className="mb-5 text-sm font-semibold">Live preview</p>{isSkill ? <SkillCard group={{ ...toItem(draft, true), title: draft.title || "Skill title" }}/>: <ProjectCard project={{ ...toItem(draft, false), title: draft.title || "Project title" }}/>}</section>}
-    </> : !state.error && (items.length === 0 ? <div className="rounded-[2rem] bg-white p-10 text-center text-black/50">No {type} yet. Create your first {singular} to get started.</div> : <div className="overflow-hidden rounded-[2rem] bg-white shadow-sm">
+    </> : (!state.error || loaded) && (items.length === 0 ? <div className="rounded-[2rem] bg-white p-10 text-center text-black/50">No {type} yet. Create your first {singular} to get started.</div> : <div className="overflow-hidden rounded-[2rem] bg-white shadow-sm" aria-busy={state.busy === "reorder"}>
       {items.map((item, index) => {
         const Icon = isSkill ? skillIcons[item.icon] || skillIcons.brain : ImagePlus;
         return <div key={item.id} className={`flex flex-col gap-4 p-5 sm:flex-row sm:items-center ${index ? "border-t" : ""}`}>
           {!isSkill && item.imageUrl ? <img src={item.imageUrl} alt={item.imageAlt || ""} className="h-20 w-full rounded-xl object-cover sm:w-28"/> : <div className={`flex h-20 w-full shrink-0 items-center justify-center rounded-xl bg-mist text-black/40 sm:w-28 ${isSkill ? `skill-theme-${item.theme}` : ""}`}><Icon size={24}/></div>}
-          <div className="min-w-0 flex-1"><h3 className="break-words font-semibold">{item.title}</h3><p className="mt-1 text-sm text-black/50">Order {item.sortOrder} · {isSkill ? `${item.items.length} skills` : item.category}</p><p className="mt-1 line-clamp-2 text-sm text-black/50">{isSkill ? item.text : item.description}</p></div>
-          <div className="flex shrink-0 gap-2"><button type="button" disabled={!!state.busy} onClick={() => start(item)} className="button-secondary px-4 py-2 text-sm disabled:opacity-50"><Pencil size={14}/>Edit</button><button type="button" disabled={!!state.busy} onClick={() => remove(item)} className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-100 disabled:opacity-50">{state.busy === item.id ? <LoaderCircle className="animate-spin" size={14}/> : <Trash2 size={14}/>}Delete</button></div>
+          <div className="min-w-0 flex-1"><h3 className="break-words font-semibold">{item.title}</h3><p className="mt-1 text-sm text-black/50">Position {index + 1} of {items.length} · {isSkill ? `${item.items.length} skills` : item.category}</p><p className="mt-1 line-clamp-2 text-sm text-black/50">{isSkill ? item.text : item.description}</p></div>
+          <div className="flex shrink-0 flex-col gap-2 sm:items-end">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`Display order for ${item.title}`}>
+              <button type="button" disabled={!!state.busy || index === 0} onClick={() => move(item, index)} className="rounded-full border border-black/10 p-2 text-black/60 transition hover:bg-mist disabled:cursor-not-allowed disabled:opacity-30" title="Move up" aria-label={`Move ${item.title} up`}><ChevronUp size={18}/></button>
+              <button type="button" disabled={!!state.busy || index === items.length - 1} onClick={() => move(item, index + 2)} className="rounded-full border border-black/10 p-2 text-black/60 transition hover:bg-mist disabled:cursor-not-allowed disabled:opacity-30" title="Move down" aria-label={`Move ${item.title} down`}><ChevronDown size={18}/></button>
+              <label className="flex items-center gap-2 text-sm text-black/50">Position<select value={index + 1} disabled={!!state.busy || items.length < 2} onChange={event => move(item, Number(event.target.value))} aria-label={`Position for ${item.title}`} className="rounded-full border border-black/10 bg-white py-2 pl-3 pr-7 text-sm text-ink disabled:cursor-not-allowed disabled:opacity-50">{items.map((entry, target) => <option key={entry.id} value={target + 1}>{target + 1}{target === 0 ? " · Top" : target === items.length - 1 ? " · Bottom" : ""}</option>)}</select></label>
+            </div>
+            <div className="flex gap-2"><button type="button" disabled={!!state.busy} onClick={() => start(item)} className="button-secondary px-4 py-2 text-sm disabled:opacity-50"><Pencil size={14}/>Edit</button><button type="button" disabled={!!state.busy} onClick={() => remove(item)} className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-100 disabled:opacity-50">{state.busy === item.id ? <LoaderCircle className="animate-spin" size={14}/> : <Trash2 size={14}/>}Delete</button></div>
+          </div>
         </div>;
       })}
     </div>)}

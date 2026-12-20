@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
-import { setupAdminAuth, verifyAdminSession } from "./_admin-auth.js";
+import { verifyAdminSession } from "./_admin-auth.js";
 import { defaultContent, skillIconOptions, sortContent } from "../content-model.js";
 
 const response = (statusCode, data) => ({
@@ -102,6 +102,34 @@ async function readContent(sql, type) {
   return rows.filter(row => row.id !== null);
 }
 
+async function reorderContent(sql, type, ids) {
+  // Ensure the collection exists before updating it. Established auth tables
+  // already exist after login, so moving an item does not repeat auth setup.
+  await readContent(sql, type);
+  const [result] = await sql`WITH requested AS (
+    SELECT id, position::INTEGER FROM jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)
+      WITH ORDINALITY AS ordered(id, position)
+  ), valid AS (
+    SELECT (SELECT COUNT(*) FROM requested) =
+      (SELECT COUNT(*) FROM portfolio_entries WHERE kind=${type})
+      AND NOT EXISTS (
+        SELECT id FROM requested EXCEPT SELECT id FROM portfolio_entries WHERE kind=${type}
+      ) AS ok
+  ), updated AS (
+    UPDATE portfolio_entries entry
+    SET content=jsonb_set(entry.content, '{sortOrder}', to_jsonb(requested.position)), updated_at=NOW()
+    FROM requested, valid
+    WHERE valid.ok AND entry.id=requested.id AND entry.kind=${type}
+    RETURNING entry.id, entry.content
+  )
+  SELECT valid.ok, COALESCE(
+    (SELECT jsonb_agg(content || jsonb_build_object('id', id)) FROM updated), '[]'::jsonb
+  ) AS items FROM valid`;
+  return result.ok
+    ? response(200, { [type]: sortContent(result.items) })
+    : response(409, { error: "This list has changed. Refresh it and try moving the item again." });
+}
+
 export function createPortfolioContentHandler({ database = neon } = {}) {
   return async event => {
     const type = event.queryStringParameters?.type;
@@ -116,20 +144,32 @@ export function createPortfolioContentHandler({ database = neon } = {}) {
         const rows = await readContent(sql, type);
         return response(200, { [type]: sortContent(rows.map(record)) });
       }
-      if (event.httpMethod !== "GET") {
-        await setupAdminAuth(sql);
+      try {
         if (!(await verifyAdminSession(sql, event))) return response(401, { error: "Admin session expired. Please log in again." });
+      } catch (error) {
+        if (error.code === "42P01") return response(401, { error: "Admin session expired. Please log in again." });
+        throw error;
       }
       let content;
+      let reorderIds;
       if (["POST", "PUT"].includes(event.httpMethod)) {
         try {
           const body = JSON.parse(event.body || "{}");
           if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid request body.");
-          content = validateContent(type, body);
+          if (event.httpMethod === "POST" && body.action === "reorder") {
+            const ids = body.ids;
+            if (!Array.isArray(ids) || ids.length > 10000 ||
+                ids.some(id => typeof id !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(id)) ||
+                new Set(ids).size !== ids.length) {
+              throw new Error("Provide each item ID once in the desired display order.");
+            }
+            reorderIds = ids;
+          } else content = validateContent(type, body);
         } catch (error) {
           return response(400, { error: error instanceof SyntaxError ? "Invalid JSON request." : error.message });
         }
       }
+      if (reorderIds !== undefined) return await reorderContent(sql, type, reorderIds);
       const id = event.queryStringParameters?.id;
       if (["PUT", "DELETE"].includes(event.httpMethod) && (!id || !/^[a-zA-Z0-9-]{1,80}$/.test(id))) {
         return response(400, { error: "A valid content ID is required." });

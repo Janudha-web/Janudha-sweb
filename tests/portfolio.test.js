@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { createPortfolioContentHandler } from "../src/functions/portfolio-content.js";
 import { setupAdminAuth, hashAdminToken } from "../src/functions/_admin-auth.js";
-import { defaultContent } from "../src/content-model.js";
+import { defaultContent, moveContent } from "../src/content-model.js";
 
 const data = response => JSON.parse(response.body);
 
@@ -102,6 +102,76 @@ test("portfolio content uses PostgreSQL persistence and the existing admin sessi
     assert.equal(data(await call("projects")).projects.length, 4);
   });
 
+  await t.test("projects and skills can move to the top, bottom, and arbitrary positions", async () => {
+    for (const type of ["skills", "projects"]) {
+      const original = data(await call(type))[type];
+      const [a, b, c, d] = original.map(item => item.id);
+      for (const ids of [[d, a, b, c], [a, b, c, d], [b, c, a, d], [b, a, c, d], [d, c, b, a]]) {
+        const saved = await admin(type, "POST", { action: "reorder", ids });
+        assert.equal(saved.statusCode, 200, saved.body);
+        assert.deepEqual(data(saved)[type].map(item => item.id), ids);
+        const publicItems = data(await call(type))[type];
+        assert.deepEqual(publicItems.map(item => item.id), ids);
+        assert.deepEqual(publicItems.map(item => item.sortOrder), [1, 2, 3, 4]);
+        for (const item of publicItems) {
+          const before = original.find(entry => entry.id === item.id);
+          assert.deepEqual(item, { ...before, sortOrder: item.sortOrder }, "reordering preserves content and images");
+        }
+      }
+      const reloadedHandler = createPortfolioContentHandler({ database: () => sql });
+      const reloaded = await reloadedHandler({ httpMethod: "GET", queryStringParameters: { type } });
+      assert.deepEqual(data(reloaded)[type].map(item => item.id), [d, c, b, a]);
+    }
+  });
+
+  await t.test("reordering requires a valid admin session", async () => {
+    for (const type of ["skills", "projects"]) {
+      const before = data(await call(type))[type];
+      for (const token of ["", "invalid", "expired", "wrong-admin"]) {
+        const denied = await call(type, "POST", { action: "reorder", ids: before.map(item => item.id).reverse() }, undefined, token);
+        assert.equal(denied.statusCode, 401);
+      }
+      assert.deepEqual(data(await call(type))[type], before);
+    }
+  });
+
+  await t.test("invalid or stale reorder lists cannot partially change the collection", async () => {
+    for (const type of ["skills", "projects"]) {
+      const before = data(await call(type))[type];
+      const ids = before.map(item => item.id);
+      for (const invalid of [undefined, null, "invalid", [1], [ids[0], ids[0]], ["'; DROP TABLE portfolio_entries;--"], Array(10001).fill(ids[0])]) {
+        assert.equal((await admin(type, "POST", { action: "reorder", ids: invalid })).statusCode, 400);
+      }
+      const otherType = type === "skills" ? "projects" : "skills";
+      const otherIds = data(await call(otherType))[otherType].map(item => item.id);
+      for (const stale of [[], ids.slice(1), [...ids, "missing"], ["missing", ...ids.slice(1)], otherIds]) {
+        assert.equal((await admin(type, "POST", { action: "reorder", ids: stale })).statusCode, 409);
+        assert.deepEqual(data(await call(type))[type], before);
+      }
+      const added = await admin(type, "POST", { ...before[0], title: "Created in another tab" });
+      assert.equal(added.statusCode, 201, added.body);
+      assert.equal((await admin(type, "POST", { action: "reorder", ids })).statusCode, 409, "detect items added since loading");
+      const withNewId = [...ids, data(added).item.id];
+      assert.equal((await admin(type, "DELETE", undefined, data(added).item.id)).statusCode, 200);
+      assert.equal((await admin(type, "POST", { action: "reorder", ids: withNewId })).statusCode, 409, "detect items deleted since loading");
+      assert.deepEqual(data(await call(type))[type], before);
+    }
+  });
+
+  await t.test("a database failure rolls back the entire reorder", async st => {
+    st.mock.method(console, "error", () => {});
+    const before = data(await call("projects")).projects;
+    await db.exec("ALTER TABLE portfolio_entries ADD CONSTRAINT reorder_test_check CHECK (id <> 'project-3' OR (content->>'sortOrder')::INTEGER <> 3)");
+    try {
+      const failed = await admin("projects", "POST", { action: "reorder", ids: ["project-1", "project-2", "project-3", "project-4"] });
+      assert.equal(failed.statusCode, 500);
+      assert.ok(!failed.body.includes("reorder_test_check"), "database internals are not exposed");
+      assert.deepEqual(data(await call("projects")).projects, before);
+    } finally {
+      await db.exec("ALTER TABLE portfolio_entries DROP CONSTRAINT reorder_test_check");
+    }
+  });
+
   await t.test("invalid bodies and image schemes are rejected without changing records", async () => {
     const skill = defaultContent("skills")[0];
     const project = defaultContent("projects")[0];
@@ -123,12 +193,28 @@ test("portfolio content uses PostgreSQL persistence and the existing admin sessi
   await t.test("deleting every entry stays empty on subsequent reads", async () => {
     for (const type of ["skills", "projects"]) {
       for (const item of data(await call(type))[type]) assert.equal((await admin(type, "DELETE", undefined, item.id)).statusCode, 200);
+      const emptyReorder = await admin(type, "POST", { action: "reorder", ids: [] });
+      assert.equal(emptyReorder.statusCode, 200, emptyReorder.body);
+      assert.deepEqual(data(emptyReorder)[type], []);
       assert.deepEqual(data(await call(type))[type], []);
       queries.length = 0;
       assert.deepEqual(data(await call(type))[type], []);
       assert.equal(queries.length, 1, "empty collections must not run seeding again");
     }
   });
+});
+
+test("moving a card shifts neighboring cards without changing their content", () => {
+  const original = defaultContent("projects");
+  const copy = structuredClone(original);
+  const firstToLast = moveContent(original, "project-1", 4);
+  assert.deepEqual(firstToLast.map(item => item.id), ["project-2", "project-3", "project-4", "project-1"]);
+  assert.deepEqual(firstToLast.map(item => item.sortOrder), [1, 2, 3, 4]);
+  const toMiddle = moveContent(firstToLast, "project-1", 2);
+  assert.deepEqual(toMiddle.map(item => item.id), ["project-2", "project-1", "project-3", "project-4"]);
+  assert.deepEqual(original, copy);
+  for (const position of [0, -1, 5, 1.5, NaN]) assert.throws(() => moveContent(original, "project-1", position), RangeError);
+  assert.throws(() => moveContent(original, "unknown", 1), RangeError);
 });
 
 test("database failures return a safe error", async t => {

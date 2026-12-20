@@ -13,12 +13,23 @@ not extend the expiry. Explicit logout revokes the session immediately.
 | --- | --- | --- | --- |
 | GET | `type` | None | 200, `{ "skills": [...] }` or `{ "projects": [...] }` |
 | POST | `type` | Full content object | 201, `{ "item": { ...content, "id": "..." } }` |
+| POST | `type` | `{ "action": "reorder", "ids": ["id-first", "id-second", "..."] }` | 200, `{ "skills": [...] }` or `{ "projects": [...] }` |
 | PUT | `type`, `id` | Full replacement content object | 200, `{ "item": { ...content, "id": "..." } }` |
 | DELETE | `type`, `id` | None | 200, `{ "ok": true }` |
 
 IDs are assigned by the server. PUT and DELETE only affect the specified
 collection. Public records are sorted by `sortOrder` ascending, then ID for ties.
 Lower sort orders appear first; numbering on cards follows the resulting order.
+
+Reordering requires an admin session and the complete list of IDs from that
+collection, each appearing exactly once, in the desired top-to-bottom order.
+The server saves contiguous positions starting at 1 in one atomic update,
+preserving every other content field. Duplicate or invalid IDs return 400.
+A missing, added, deleted, or foreign collection ID returns 409 without changing
+any positions; refresh the list before trying again. At most 10000 IDs may be
+submitted. An initialized empty collection accepts an empty ID list. Successful
+reorders return the saved collection so the admin UI and public content cache
+use the same order immediately.
 
 Skill request:
 
@@ -69,7 +80,8 @@ Save the returned `url` as the project's `imageUrl`. The admin UI accepts JPG,
 PNG, WebP, GIF, and AVIF files up to 4 MB, and blocks saving while uploading.
 
 Errors use `{ "error": "..." }`: 400 invalid input/query, 401 invalid or expired
-session, 404 missing record or wrong collection, 405 unsupported method, 503
+session, 404 missing record or wrong collection, 405 unsupported method,
+409 collection changed during reordering, 503
 database not configured, 500 database unavailable. An unavailable database is
 reported to admin; the public UI retains prerendered résumé defaults.
 

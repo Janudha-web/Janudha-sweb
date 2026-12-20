@@ -19,3 +19,13 @@ export function defaultContent(type) {
 export function sortContent(items) {
   return [...items].sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
 }
+
+export function moveContent(items, id, position) {
+  const from = items.findIndex(item => item.id === id);
+  if (from < 0 || !Number.isInteger(position) || position < 1 || position > items.length) {
+    throw new RangeError("Choose a valid item and display position.");
+  }
+  const ordered = [...items];
+  ordered.splice(position - 1, 0, ordered.splice(from, 1)[0]);
+  return ordered.map((item, index) => ({ ...item, sortOrder: index + 1 }));
+}
