@@ -1,11 +1,30 @@
 import { useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ArrowUpRight, ChevronLeft, ChevronRight, Menu, X, Mail, Phone, Linkedin, MapPin, ArrowRight, Brain, Database, Layers3, Users, TrainFront, Leaf, Film, Server, CheckCircle2, Send } from "lucide-react";
-import { profile, education, skills, projects, references } from "./profile";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Menu, X, Mail, Phone, Linkedin, MapPin, ArrowRight, Brain, Database, Layers3, Users, TrainFront, Leaf, Film, Server, CheckCircle2, Send, Code2, ChartNoAxesCombined, Briefcase, Globe } from "lucide-react";
+import { profile, education, references } from "./profile";
+import { usePortfolioContent } from "./usePortfolioContent";
+import { prefetchContentForPath } from "./content-cache";
 import "./portfolio.css";
 
 const navigation = [["About", "/about"], ["Skills", "/skills"], ["Projects", "/projects"], ["Notes", "/notes"]];
-const skillIcons = [Brain, Database, Layers3, Users];
+const prefetchLink = path => ({ onPointerEnter: () => prefetchContentForPath(path), onFocus: () => prefetchContentForPath(path), onTouchStart: () => prefetchContentForPath(path) });
+export const skillIcons = { brain: Brain, database: Database, layers: Layers3, users: Users, code: Code2, chart: ChartNoAxesCombined, briefcase: Briefcase, globe: Globe };
+
+export function SkillCard({ group, index = 0 }) {
+  const Icon = skillIcons[group.icon] || Brain;
+  return <article className={`full-skill-card skill-theme-${group.theme ?? 0}`}>
+    <div className="skill-card-top"><Icon size={38} strokeWidth={1.5}/><span>{String(index + 1).padStart(2, "0")}</span></div>
+    <h2>{group.title}</h2><p>{group.text}</p>
+    <ul>{group.items.map(skill => <li key={skill}><CheckCircle2 size={17}/>{skill}</li>)}</ul>
+  </article>;
+}
+
+export function ProjectCard({ project, index = 0 }) {
+  return <article id={project.id} className={`project-showcase-item${index % 2 ? " reverse" : ""}`}>
+    <ProjectVisual index={project.visual ?? 0} project={project}/>
+    <div className="project-story"><p className="section-kicker">{String(index + 1).padStart(2, "0")} / {project.category}</p><h2>{project.title}</h2><p>{project.description}</p><ul className="project-tags">{project.tags.map(tag => <li key={tag}>{tag}</li>)}</ul><TextLink to="/contact">Let’s talk about this project</TextLink></div>
+  </article>;
+}
 
 export function Header() {
   const [open, setOpen] = useState(false);
@@ -14,10 +33,10 @@ export function Header() {
   return <header className="portfolio-header">
     <div className="global-nav">
       <Link className="wordmark" to="/" onClick={close} aria-label="Janudha — home"><img src="/janulogo.png" width="32" height="32" alt=""/><span>Janudha</span></Link>
-      <nav className="desktop-nav" aria-label="Main navigation">{navigation.map(([label, path]) => <Link key={path} to={path} aria-current={pathname === path ? "page" : undefined}>{label}</Link>)}</nav>
+      <nav className="desktop-nav" aria-label="Main navigation">{navigation.map(([label, path]) => <Link key={path} to={path} {...prefetchLink(path)} aria-current={pathname === path ? "page" : undefined}>{label}</Link>)}</nav>
       <div className="nav-actions"><Link className="nav-contact" to="/contact" onClick={close}>Let’s connect</Link><button className="mobile-menu-button" type="button" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="mobile-navigation" onClick={() => setOpen(!open)}>{open ? <X size={22}/> : <Menu size={22}/>}</button></div>
     </div>
-    {open && <nav id="mobile-navigation" className="mobile-navigation" aria-label="Mobile navigation">{navigation.map(([label, path]) => <Link key={path} to={path} onClick={close} aria-current={pathname === path ? "page" : undefined}>{label}<ChevronRight size={22}/></Link>)}<Link to="/contact" onClick={close}>Contact<ChevronRight size={22}/></Link></nav>}
+    {open && <nav id="mobile-navigation" className="mobile-navigation" aria-label="Mobile navigation">{navigation.map(([label, path]) => <Link key={path} to={path} {...prefetchLink(path)} onClick={close} aria-current={pathname === path ? "page" : undefined}>{label}<ChevronRight size={22}/></Link>)}<Link to="/contact" onClick={close}>Contact<ChevronRight size={22}/></Link></nav>}
   </header>;
 }
 
@@ -29,7 +48,7 @@ export function Footer() {
 }
 
 function TextLink({ to, children, light = false }) {
-  return <Link className={`text-link${light ? " light" : ""}`} to={to}>{children}<ChevronRight size={17}/></Link>;
+  return <Link className={`text-link${light ? " light" : ""}`} to={to} {...prefetchLink(to)}>{children}<ChevronRight size={17}/></Link>;
 }
 
 function IdentityStage() {
@@ -42,7 +61,8 @@ function IdentityStage() {
   </div>;
 }
 
-export function ProjectVisual({ index, compact = false }) {
+export function ProjectVisual({ index, compact = false, project }) {
+  if (project?.imageUrl) return <div className={`project-visual project-image visual-${index}${compact ? " compact" : ""}`}><img src={project.imageUrl} alt={project.imageAlt || project.title} loading="lazy"/></div>;
   return <div className={`project-visual visual-${index}${compact ? " compact" : ""}`} aria-hidden="true">
     {index === 0 && <div className="railway-scene"><div className="railway-card"><div className="visual-window-bar"><span/><span/><span/></div><div className="railway-card-title"><TrainFront size={24}/><span>Railway reservation</span></div><p>A smoother journey.</p><div className="railway-route"><span/><i/><span/><i/><span/></div><div className="route-labels"><span>Discover</span><span>Reserve</span><span>Travel</span></div><div className="railway-ticket"><span>Timetables & bookings</span><ArrowRight size={18}/></div></div><div className="railway-track track-one"/><div className="railway-track track-two"/></div>}
     {index === 1 && <div className="erp-scene"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="erp-center"><Database size={38}/><strong>ERP</strong><span>Central server</span></div><div className="region region-one"><Server size={24}/><span>VM server</span></div><div className="region region-two"><Server size={24}/><span>VM server</span></div><div className="region region-three"><Layers3 size={24}/><span>Multi-site setup</span></div><span className="erp-caption">Three regions. One connected system.</span></div>}
@@ -56,6 +76,8 @@ function Invitation() {
 }
 
 export function Home() {
+  const skills = usePortfolioContent("skills");
+  const projects = usePortfolioContent("projects");
   const gallery = useRef(null);
   function moveGallery(direction) {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -64,9 +86,9 @@ export function Home() {
   return <main className="portfolio-main">
     <div className="availability-strip">Open to business analyst internships.<TextLink to="/contact">Let’s connect</TextLink></div>
     <section className="introduction"><div className="portfolio-container intro-copy"><p className="intro-name">Janudha Kendangamuwa</p><h1>A curious mind.<br/>A <span className="gradient-text">clearer perspective.</span></h1><p className="intro-subtitle">Aspiring Business Analyst.<br/>Connecting business, people, and technology.</p><div className="intro-actions"><Link className="pill-button" to="/projects">Explore my work</Link><TextLink to="/about">Get to know me</TextLink></div></div><IdentityStage/></section>
-    <section className="erp-feature"><div className="feature-copy"><p className="section-kicker">Systems thinking</p><h2>Better connected.<br/>By design.</h2><p>Exploring how technology brings<br/>distributed business systems together.</p><TextLink to="/projects#project-2" light>Explore the ERP project</TextLink></div><ProjectVisual index={1}/></section>
-    <div className="product-grid"><section className="product-tile railway-tile"><div className="tile-copy"><p className="section-kicker">Railway Reservation System</p><h2>A smoother journey.<br/>From the first click.</h2><TextLink to="/projects#project-1">Discover the project</TextLink></div><ProjectVisual index={0} compact/></section><section className="product-tile leaf-tile"><div className="tile-copy"><p className="section-kicker">Leaf Nest</p><h2>Good for people.<br/>Kinder to the planet.</h2><TextLink to="/projects#project-3">Discover the project</TextLink></div><ProjectVisual index={2} compact/></section></div>
-    <section className="capabilities-section"><div className="portfolio-container section-heading"><div><p className="section-kicker">The toolkit</p><h2>Different skills.<br/>A shared purpose.</h2></div><TextLink to="/skills">See all capabilities</TextLink></div><div className="capability-gallery" ref={gallery}>{skills.map((group,index) => { const Icon = skillIcons[index]; return <article className={`capability-card capability-${index}`} key={group.title}><Icon size={34} strokeWidth={1.5}/><p className="capability-number">0{index+1}</p><h3>{group.title}</h3><p>{group.text}</p><div className="capability-preview">{group.items.slice(0,3).join(" · ")}</div></article>; })}</div><div className="portfolio-container gallery-controls"><button type="button" onClick={()=>moveGallery(-1)} aria-label="Previous skills"><ChevronLeft size={20}/></button><button type="button" onClick={()=>moveGallery(1)} aria-label="Next skills"><ChevronRight size={20}/></button></div></section>
+    {projects[1] && <section className="erp-feature"><div className="feature-copy"><p className="section-kicker">{projects[1].category}</p><h2>{projects[1].title}</h2><p>{projects[1].description}</p><TextLink to={`/projects#${projects[1].id}`} light>Explore the project</TextLink></div><ProjectVisual index={projects[1].visual} project={projects[1]}/></section>}
+    <div className="product-grid">{[projects[0], projects[2]].filter(Boolean).map((project, index) => <section key={project.id} className={`product-tile ${index ? "leaf-tile" : "railway-tile"}`}><div className="tile-copy"><p className="section-kicker">{project.category}</p><h2>{project.title}</h2><TextLink to={`/projects#${project.id}`}>Discover the project</TextLink></div><ProjectVisual index={project.visual} project={project} compact/></section>)}</div>
+    <section className="capabilities-section"><div className="portfolio-container section-heading"><div><p className="section-kicker">The toolkit</p><h2>Different skills.<br/>A shared purpose.</h2></div><TextLink to="/skills">See all capabilities</TextLink></div><div className="capability-gallery" ref={gallery}>{skills.map((group,index) => { const Icon = skillIcons[group.icon] || Brain; return <article className={`capability-card capability-${group.theme ?? 0}`} key={group.id}><Icon size={34} strokeWidth={1.5}/><p className="capability-number">{String(index+1).padStart(2, "0")}</p><h3>{group.title}</h3><p>{group.text}</p><div className="capability-preview">{group.items.slice(0,3).join(" · ")}</div></article>; })}</div><div className="portfolio-container gallery-controls"><button type="button" onClick={()=>moveGallery(-1)} aria-label="Previous skills"><ChevronLeft size={20}/></button><button type="button" onClick={()=>moveGallery(1)} aria-label="Next skills"><ChevronRight size={20}/></button></div></section>
     <section className="about-feature"><div className="about-feature-photo"><img src="/janudha-profile.jpg" alt="Janudha Kendangamuwa" width="293" height="327" loading="lazy"/></div><div><p className="section-kicker">The person behind the projects</p><h2>Always curious.<br/>Always learning.</h2><p>I’m an IT for Business undergraduate at NIBM, in collaboration with Coventry University. I’m building a foundation in business analysis, one challenge at a time.</p><TextLink to="/about">A little more about me</TextLink></div></section>
     <Invitation/>
   </main>;
@@ -85,11 +107,13 @@ export function About() {
 }
 
 export function Skills() {
-  return <main className="portfolio-main"><PageIntro label="Skills & capabilities" description="Business understanding, technical foundations, and a human perspective. Each brings something different to the table.">A toolkit for<br/><span className="gradient-text">better decisions.</span></PageIntro><section className="portfolio-container full-skills-grid">{skills.map((group,index)=>{ const Icon = skillIcons[index]; return <article className={`full-skill-card skill-theme-${index}`} key={group.title}><div className="skill-card-top"><Icon size={38} strokeWidth={1.5}/><span>0{index+1}</span></div><h2>{group.title}</h2><p>{group.text}</p><ul>{group.items.map(skill=><li key={skill}><CheckCircle2 size={17}/>{skill}</li>)}</ul></article>; })}</section><section className="skills-philosophy"><p className="section-kicker">How it comes together</p><h2>People. Process.<br/><span className="gradient-text">Technology.</span></h2><p>Understanding the challenge. Communicating the idea.<br/>Working together toward a practical solution.</p><TextLink to="/projects">See the thinking in practice</TextLink></section><Invitation/></main>;
+  const skills = usePortfolioContent("skills");
+  return <main className="portfolio-main"><PageIntro label="Skills & capabilities" description="Business understanding, technical foundations, and a human perspective. Each brings something different to the table.">A toolkit for<br/><span className="gradient-text">better decisions.</span></PageIntro><section className="portfolio-container full-skills-grid">{skills.map((group, index) => <SkillCard key={group.id} group={group} index={index}/>)}</section><section className="skills-philosophy"><p className="section-kicker">How it comes together</p><h2>People. Process.<br/><span className="gradient-text">Technology.</span></h2><p>Understanding the challenge. Communicating the idea.<br/>Working together toward a practical solution.</p><TextLink to="/projects">See the thinking in practice</TextLink></section><Invitation/></main>;
 }
 
 export function Projects() {
-  return <main className="portfolio-main"><PageIntro label="Selected projects" description="From a train booking to a greener tomorrow. Four opportunities to explore how thoughtful systems can solve different challenges.">Different challenges.<br/><span className="gradient-text">One curious mind.</span></PageIntro><section className="portfolio-container project-showcase">{projects.map((project,index)=><article key={project.title} id={`project-${index+1}`} className={`project-showcase-item${index%2 ? " reverse" : ""}`}><ProjectVisual index={index}/><div className="project-story"><p className="section-kicker">0{index+1} / {project.category}</p><h2>{project.title}</h2><p>{project.description}</p><ul className="project-tags">{project.tags.map(tag=><li key={tag}>{tag}</li>)}</ul><TextLink to="/contact">Let’s talk about this project</TextLink></div></article>)}</section><Invitation/></main>;
+  const projects = usePortfolioContent("projects");
+  return <main className="portfolio-main"><PageIntro label="Selected projects" description="From a train booking to a greener tomorrow. Exploring how thoughtful systems can solve different challenges.">Different challenges.<br/><span className="gradient-text">One curious mind.</span></PageIntro><section className="portfolio-container project-showcase">{projects.map((project, index) => <ProjectCard key={project.id} project={project} index={index}/>)}</section><Invitation/></main>;
 }
 
 export function Contact() {

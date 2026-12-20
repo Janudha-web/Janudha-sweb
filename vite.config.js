@@ -5,6 +5,7 @@ import { handler as submitContact } from "./src/functions/submit-contact.js";
 import { handler as posts } from "./src/functions/posts.js";
 import { handler as adminAuth } from "./src/functions/admin-auth.js";
 import { handler as uploadImage } from "./src/functions/upload-image.js";
+import { handler as portfolioContent } from "./src/functions/portfolio-content.js";
 
 // Refresh server-only settings when Vite restarts after a config change.
 loadLocalEnvironment({ override: true });
@@ -15,6 +16,7 @@ function localNetlifyFunctions() {
     posts,
     "admin-auth": adminAuth,
     "upload-image": uploadImage,
+    "portfolio-content": portfolioContent,
   };
 
   function configureServer(server) {

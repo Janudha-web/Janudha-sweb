@@ -1,0 +1,89 @@
+# Portfolio content API
+
+Base path: `/.netlify/functions/portfolio-content`.
+Every request requires `type=skills` or `type=projects`. All responses are JSON
+with `Cache-Control: no-store`. GET is public; POST, PUT, and DELETE require the
+existing admin session cookie (`janudha_admin_session`) or Bearer session token.
+The session must be unexpired, less than 30 minutes old, and belong to the
+configured `ADMIN_EMAIL`. Successful email-code login issues a 30-minute
+HttpOnly cookie and matching database expiry. Navigation and session checks do
+not extend the expiry. Explicit logout revokes the session immediately.
+
+| Method | Query | Request | Success |
+| --- | --- | --- | --- |
+| GET | `type` | None | 200, `{ "skills": [...] }` or `{ "projects": [...] }` |
+| POST | `type` | Full content object | 201, `{ "item": { ...content, "id": "..." } }` |
+| PUT | `type`, `id` | Full replacement content object | 200, `{ "item": { ...content, "id": "..." } }` |
+| DELETE | `type`, `id` | None | 200, `{ "ok": true }` |
+
+IDs are assigned by the server. PUT and DELETE only affect the specified
+collection. Public records are sorted by `sortOrder` ascending, then ID for ties.
+Lower sort orders appear first; numbering on cards follows the resulting order.
+
+Skill request:
+
+```json
+{
+  "title": "Development & data",
+  "text": "Technical foundations for working with software teams and data-driven systems.",
+  "items": ["SQL", "Java", "C#"],
+  "icon": "database",
+  "theme": 1,
+  "sortOrder": 2
+}
+```
+
+Project request:
+
+```json
+{
+  "title": "Railway Reservation System",
+  "category": "Booking & scheduling",
+  "description": "A railway reservation system for booking trains and viewing timetables.",
+  "tags": ["C#", "Database design"],
+  "languages": ["C#"],
+  "visual": 0,
+  "imageUrl": "https://example.com/project.webp",
+  "imageAlt": "The train booking screen",
+  "sortOrder": 1
+}
+```
+
+Common constraints: `title` is nonempty text up to 160 characters; `sortOrder`
+is an integer from 0 to 100000. Skill descriptions (`text`) are nonempty text up
+to 3000 characters. Skill `items` contain 1–50 nonempty strings of at most 100
+characters. Icons: `brain`, `database`, `layers`, `users`, `code`, `chart`,
+`briefcase`, `globe`. Themes: 0 blue, 1 purple, 2 peach, 3 green.
+
+Projects require a category up to 160 characters and a description up to 5000.
+`tags` and `languages` are arrays of 0–50 nonempty strings up to 100 characters.
+Illustrations (`visual`): 0 railway, 1 ERP, 2 plant, 3 movies. `imageUrl` is empty
+or an absolute HTTPS URL up to 2000 characters without embedded credentials;
+`imageAlt` is optional text up to 300 characters. Set `imageUrl` to `""` to remove
+the image and restore the illustration. Duplicate list values are removed.
+Unexpected properties, including IDs in request bodies, are not stored.
+
+Images can be uploaded using the unchanged authenticated POST
+`/.netlify/functions/upload-image` with `{ "image": "data:image/...;base64,..." }`.
+Save the returned `url` as the project's `imageUrl`. The admin UI accepts JPG,
+PNG, WebP, GIF, and AVIF files up to 4 MB, and blocks saving while uploading.
+
+Errors use `{ "error": "..." }`: 400 invalid input/query, 401 invalid or expired
+session, 404 missing record or wrong collection, 405 unsupported method, 503
+database not configured, 500 database unavailable. An unavailable database is
+reported to admin; the public UI retains prerendered résumé defaults.
+
+Each collection is initialized once, atomically, with the existing profile
+records. Reads never restore deleted records or reseed an empty collection.
+The original Notes and upload endpoints retain their existing contracts.
+
+Initialized public collections are fetched with one SELECT, including empty
+collections. Schema creation and seeding run only for missing tables or new
+collections. Response headers remain `no-store`; the app itself reuses public
+data for 30 seconds, deduplicates concurrent requests, and refreshes stale data
+in the background while rendering the cached content. Admin reads force a
+refresh, and successful admin edits replace the app's cached collection.
+
+Run `npm test` to reproduce the isolated PostgreSQL contract checks. Live Neon
+connectivity and Cloudinary delivery require deployment credentials and are
+outside those local checks.

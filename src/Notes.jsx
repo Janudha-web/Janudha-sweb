@@ -1,28 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import DOMPurify from "dompurify";
 import { useNavigate } from "react-router-dom";
-import hljs from "highlight.js/lib/core";
-import javascript from "highlight.js/lib/languages/javascript";
-import typescript from "highlight.js/lib/languages/typescript";
-import python from "highlight.js/lib/languages/python";
-import java from "highlight.js/lib/languages/java";
-import xml from "highlight.js/lib/languages/xml";
-import css from "highlight.js/lib/languages/css";
-import json from "highlight.js/lib/languages/json";
-import bash from "highlight.js/lib/languages/bash";
-import sql from "highlight.js/lib/languages/sql";
+import { contentCache } from "./content-cache";
+import { checkAdminSession } from "./admin-session";
 import {
   Bold, Italic, Heading1, Heading2, Table2, ImagePlus, Send, MessageCircle,
   LoaderCircle, Pencil, Trash2, LockKeyhole, Plus, X, LogOut, ShieldCheck, Mail, KeyRound,
   ChevronDown, BookOpen, Code2, Youtube, AlignLeft, AlignCenter, AlignRight,
-  List, ListOrdered, Search,
+  List, ListOrdered, Search, Layers3, Briefcase,
 } from "lucide-react";
+import AdminContent from "./AdminContent";
 
 const endpoint = "/.netlify/functions/posts";
 const authEndpoint = "/.netlify/functions/admin-auth";
-
-Object.entries({ javascript, typescript, python, java, xml, css, json, bash, sql })
-  .forEach(([name, language]) => hljs.registerLanguage(name, language));
 
 function removeReplyBranch(replies, replyId) {
   const removed = new Set([replyId]);
@@ -58,13 +48,21 @@ function preparePostHtml(content) {
       iframe.remove();
     }
   });
-  container.querySelectorAll("pre code").forEach((code) => {
-    const result = hljs.highlightAuto(code.textContent || "");
-    code.innerHTML = result.value;
-    code.classList.add("hljs");
-    if (result.language) code.dataset.language = result.language;
-  });
   return container.innerHTML;
+}
+
+function PostContent({ content, className = "rich-content" }) {
+  const sanitized = useMemo(() => preparePostHtml(content), [content]);
+  const [highlighted, setHighlighted] = useState(null);
+  useEffect(() => {
+    if (!/<pre[\s>]/i.test(sanitized)) return;
+    let active = true;
+    import("./highlightPost").then(({ highlightPost }) => {
+      if (active) setHighlighted({ source: sanitized, html: highlightPost(sanitized) });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [sanitized]);
+  return <div className={className} dangerouslySetInnerHTML={{ __html: highlighted?.source === sanitized ? highlighted.html : sanitized }}/>;
 }
 
 function getYouTubeId(value) {
@@ -90,11 +88,14 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
-async function getNotes() {
-  const response = await fetch(endpoint);
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Could not load notes.");
-  return data.posts || [];
+function getNotes(options) {
+  return contentCache.load("notes", options);
+}
+
+async function changeNotes(url, options) {
+  const response = await fetch(url, options);
+  if (response.ok) contentCache.invalidate("notes");
+  return response;
 }
 
 function ReplyForm({ postId, parentReplyId = null, onAdded, onCancel, compact = false }) {
@@ -105,7 +106,7 @@ function ReplyForm({ postId, parentReplyId = null, onAdded, onCancel, compact = 
     const form = event.currentTarget;
     const values = Object.fromEntries(new FormData(form));
     try {
-      const response = await fetch(endpoint, {
+      const response = await changeNotes(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "reply", postId, parentReplyId, ...values }),
@@ -179,7 +180,6 @@ function CollapsiblePostContent({ post, onOpen }) {
 }
 
 function FullPost({ post, onBack, onReplyAdded }) {
-  const sanitized = useMemo(() => preparePostHtml(post.content), [post.content]);
   const titleRef = useRef(null);
   function positionAtTitle() {
     if (!titleRef.current) return;
@@ -206,7 +206,7 @@ function FullPost({ post, onBack, onReplyAdded }) {
         <h1 className="mt-4 text-[clamp(2.25rem,5vw,4.25rem)] font-semibold leading-[1.02] tracking-[-.045em]">{post.title}</h1>
       </header>
       <div className="shell max-w-[960px] pb-12 md:pb-20">
-        <div className="rich-content" dangerouslySetInnerHTML={{ __html: sanitized }}/>
+        <PostContent content={post.content}/>
         <CommentsSection post={post} onAdded={onReplyAdded}/>
       </div>
     </article>
@@ -241,15 +241,23 @@ function CommentsSection({ post, onAdded }) {
 }
 
 export function Notes() {
-  const [posts, setNotes] = useState([]);
+  const [posts, setNotes] = useState(() => contentCache.peek("notes") ?? []);
   const [selectedPostId, setSelectedPostId] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [state, setState] = useState({ loading: true, error: "" });
+  const [state, setState] = useState(() => ({ loading: contentCache.peek("notes") === undefined, error: "" }));
   useEffect(() => {
+    let active = true;
+    const cached = contentCache.restore("notes");
+    if (cached !== undefined) {
+      setNotes(cached);
+      setState({ loading: false, error: "" });
+    }
     getNotes().then((items) => {
+      if (!active) return;
       setNotes(items);
       setState({ loading: false, error: "" });
-    }).catch((error) => setState({ loading: false, error: error.message }));
+    }).catch((error) => { if (active) setState({ loading: false, error: cached === undefined ? error.message : "" }); });
+    return () => { active = false; };
   }, []);
 
   function addReply(postId, reply) {
@@ -258,16 +266,16 @@ export function Notes() {
     ));
   }
 
+  const searchableNotes = useMemo(() => posts.map(post => {
+    const element = document.createElement("div");
+    element.innerHTML = DOMPurify.sanitize(post.content);
+    const content = element.textContent || "";
+    return { post, text: `${post.title} ${content}`.toLowerCase() };
+  }), [posts]);
   const filteredNotes = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    if (!query) return posts;
-    return posts.filter((post) => {
-      const element = document.createElement("div");
-      element.innerHTML = DOMPurify.sanitize(post.content);
-      const content = element.textContent || "";
-      return `${post.title} ${content}`.toLowerCase().includes(query);
-    });
-  }, [posts, searchQuery]);
+    return query ? searchableNotes.filter(item => item.text.includes(query)).map(item => item.post) : posts;
+  }, [posts, searchableNotes, searchQuery]);
 
   const selectedPost = posts.find((post) => post.id === selectedPostId);
   if (selectedPost) {
@@ -324,10 +332,23 @@ const blankPost = { title: "", content: "", imageUrl: "" };
 
 export function AdminLogin() {
   const navigate = useNavigate();
+  const [sessionChecking, setSessionChecking] = useState(true);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [step, setStep] = useState("email");
   const [state, setState] = useState({ loading: false, error: "", message: "" });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    checkAdminSession({ signal: controller.signal }).then(valid => {
+      if (!controller.signal.aborted && valid) navigate("/admin/dashboard", { replace: true });
+    }).catch(() => {
+      // A failed check must not delete a session or block the login form.
+    }).finally(() => {
+      if (!controller.signal.aborted) setSessionChecking(false);
+    });
+    return () => controller.abort();
+  }, [navigate]);
 
   async function requestCode(event) {
     event?.preventDefault();
@@ -370,6 +391,8 @@ export function AdminLogin() {
       setState({ loading: false, error: error.message, message: "" });
     }
   }
+
+  if (sessionChecking) return <main className="flex min-h-screen items-center justify-center bg-mist" role="status" aria-label="Checking admin session"><LoaderCircle className="animate-spin text-blue"/></main>;
 
   return <main className="page-enter flex min-h-[calc(100vh-3.5rem)] items-center bg-mist px-5 pt-14">
     <section className="mx-auto w-full max-w-md py-16">
@@ -415,6 +438,7 @@ export function AdminLogin() {
 
 function RichEditor({ value, onChange }) {
   const ref = useRef(null);
+  const highlighter = useRef(null);
   const inlineImageInputRef = useRef(null);
   const activeCellRef = useRef(null);
   const activeBlockRef = useRef(null);
@@ -438,6 +462,16 @@ function RichEditor({ value, onChange }) {
   const [mergeSelection, setMergeSelection] = useState([]);
 
   useEffect(() => {
+    let active = true;
+    import("./highlightPost").then(({ highlightCode }) => {
+      if (!active) return;
+      highlighter.current = highlightCode;
+      ref.current?.querySelectorAll("pre code").forEach(highlightEditorCode);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     if (!ref.current) return;
     const copy = ref.current.cloneNode(true);
     copy.querySelectorAll("[data-merge-selected]").forEach((cell) => cell.removeAttribute("data-merge-selected"));
@@ -458,7 +492,7 @@ function RichEditor({ value, onChange }) {
   }
 
   function highlightEditorCode(code) {
-    if (!code) return;
+    if (!code || !highlighter.current) return;
     const selection = window.getSelection();
     let caretOffset = null;
     if (selection?.rangeCount && code.contains(selection.anchorNode)) {
@@ -467,7 +501,7 @@ function RichEditor({ value, onChange }) {
       beforeCaret.setEnd(selection.anchorNode, selection.anchorOffset);
       caretOffset = beforeCaret.toString().length;
     }
-    const result = hljs.highlightAuto(code.textContent || "");
+    const result = highlighter.current(code.textContent || "");
     code.innerHTML = result.value;
     code.classList.add("hljs");
     if (result.language) code.dataset.language = result.language;
@@ -968,6 +1002,8 @@ export function AdminNotes() {
   const navigate = useNavigate();
   const [adminView, setAdminView] = useState("create");
   const [authChecking, setAuthChecking] = useState(true);
+  const [authError, setAuthError] = useState("");
+  const [authAttempt, setAuthAttempt] = useState(0);
   const [posts, setNotes] = useState([]);
   const [draft, setDraft] = useState(blankPost);
   const [editingId, setEditingId] = useState(null);
@@ -978,20 +1014,26 @@ export function AdminNotes() {
   const [commentState, setCommentState] = useState({ busy: null, error: "", message: "" });
 
   useEffect(() => {
-    fetch(authEndpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "verifySession" }),
-    }).then((response) => {
-      if (!response.ok) throw new Error("Session expired.");
+    const controller = new AbortController();
+    setAuthChecking(true);
+    setAuthError("");
+    checkAdminSession({ signal: controller.signal }).then(valid => {
+      if (controller.signal.aborted) return;
+      if (!valid) {
+        navigate("/admin", { replace: true });
+        return;
+      }
       setAuthChecking(false);
-    }).catch(() => {
-      navigate("/admin", { replace: true });
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      setAuthError(error.message);
+      setAuthChecking(false);
     });
-  }, [navigate]);
+    return () => controller.abort();
+  }, [navigate, authAttempt]);
 
   useEffect(() => {
-    getNotes().then((items) => {
+    getNotes({ force: true }).then((items) => {
       setNotes(items);
       setState((old) => ({ ...old, loading: false }));
     }).catch((error) => setState((old) => ({ ...old, loading: false, error: error.message })));
@@ -1052,7 +1094,7 @@ export function AdminNotes() {
     }
     setState((old) => ({ ...old, saving: true, error: "", message: "" }));
     try {
-      const response = await fetch(`${endpoint}${editingId ? `?id=${editingId}` : ""}`, {
+      const response = await changeNotes(`${endpoint}${editingId ? `?id=${editingId}` : ""}`, {
         method: editingId ? "PUT" : "POST",
         headers: authHeaders(),
         body: JSON.stringify(draft),
@@ -1074,7 +1116,7 @@ export function AdminNotes() {
     if (!window.confirm("Delete this note and all its replies?")) return;
     setState((old) => ({ ...old, error: "", message: "" }));
     try {
-      const response = await fetch(`${endpoint}?id=${id}`, { method: "DELETE", headers: authHeaders() });
+      const response = await changeNotes(`${endpoint}?id=${id}`, { method: "DELETE", headers: authHeaders() });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not delete the note.");
       setNotes((items) => items.filter((post) => post.id !== id));
@@ -1091,7 +1133,7 @@ export function AdminNotes() {
     const message = adminReply.trim();
     setCommentState({ busy: parentReplyId, error: "", message: "" });
     try {
-      const response = await fetch(endpoint, {
+      const response = await changeNotes(endpoint, {
         method: "POST",
         headers: authHeaders(),
         body: JSON.stringify({ action: "adminReply", parentReplyId, message }),
@@ -1113,7 +1155,7 @@ export function AdminNotes() {
     if (!window.confirm("Delete this reply and every nested response beneath it?")) return;
     setCommentState({ busy: replyId, error: "" });
     try {
-      const response = await fetch(`${endpoint}?replyId=${replyId}`, {
+      const response = await changeNotes(`${endpoint}?replyId=${replyId}`, {
         method: "DELETE",
         headers: authHeaders(),
       });
@@ -1143,6 +1185,7 @@ export function AdminNotes() {
   }
 
   if (authChecking) return <main className="flex min-h-screen items-center justify-center bg-mist"><LoaderCircle className="animate-spin text-blue"/></main>;
+  if (authError) return <main className="flex min-h-screen items-center justify-center bg-mist px-5"><section className="max-w-md rounded-[2rem] bg-white p-8 text-center shadow-sm"><ShieldCheck className="mx-auto text-blue" size={28}/><h1 className="mt-5 text-2xl font-semibold tracking-tight">Couldn’t check your session</h1><p role="alert" className="mt-3 text-sm leading-relaxed text-black/50">{authError}</p><button type="button" className="button-primary mt-6" onClick={() => setAuthAttempt(value => value + 1)}>Retry</button></section></main>;
 
   const visitorReplies = posts.flatMap((post) => (post.replies || [])
     .filter((reply) => !reply.is_admin)
@@ -1152,6 +1195,8 @@ export function AdminNotes() {
     ["view", BookOpen, "View notes"],
     ["manage", Pencil, "Manage notes"],
     ["comments", MessageCircle, "Comments"],
+    ["skills", Layers3, "Manage skills"],
+    ["projects", Briefcase, "Manage projects"],
   ];
 
   return <main className="page-enter min-h-screen bg-mist">
@@ -1181,7 +1226,8 @@ export function AdminNotes() {
 
       <section className="min-w-0 px-5 py-8 md:px-8 lg:px-10 lg:py-12">
         <div className="mx-auto max-w-[1080px]">
-          {(state.error || state.message) && <div className={`mb-6 rounded-2xl px-5 py-4 text-sm ${state.error ? "bg-red-50 text-red-600" : "bg-green-50 text-green-700"}`}>{state.error || state.message}</div>}
+          {!["skills", "projects"].includes(adminView) && (state.error || state.message) && <div className={`mb-6 rounded-2xl px-5 py-4 text-sm ${state.error ? "bg-red-50 text-red-600" : "bg-green-50 text-green-700"}`}>{state.error || state.message}</div>}
+          {["skills", "projects"].includes(adminView) && <AdminContent key={adminView} type={adminView}/>}
 
           {adminView === "create" && <>
             <div className="mb-8">
@@ -1213,7 +1259,7 @@ export function AdminNotes() {
             {state.loading ? <LoaderCircle className="animate-spin text-blue"/> : posts.length === 0 ? <div className="rounded-[2rem] bg-white p-10 text-center text-black/40">No published notes yet.</div> : <div className="space-y-6">
               {posts.map((post) => <article key={post.id} className="overflow-hidden rounded-[2rem] bg-white shadow-sm">
                 {post.image_url && <img src={post.image_url} alt="" className="max-h-[420px] w-full object-cover"/>}
-                <div className="p-6 md:p-8"><time className="text-xs uppercase tracking-wider text-black/35">{friendlyDate(post.created_at)}</time><h3 className="mt-2 text-3xl font-semibold tracking-tight">{post.title}</h3><div className="rich-content mt-5" dangerouslySetInnerHTML={{ __html: preparePostHtml(post.content) }}/></div>
+                <div className="p-6 md:p-8"><time className="text-xs uppercase tracking-wider text-black/35">{friendlyDate(post.created_at)}</time><h3 className="mt-2 text-3xl font-semibold tracking-tight">{post.title}</h3><PostContent content={post.content} className="rich-content mt-5"/></div>
               </article>)}
             </div>}
           </>}

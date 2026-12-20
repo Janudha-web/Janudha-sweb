@@ -68,7 +68,27 @@ async function setup(sql) {
     ALTER TABLE post_replies
     ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE
   `;
-  await setupAdminAuth(sql);
+}
+
+async function readNotes(sql) {
+  const read = () => sql`
+    SELECT p.*,
+      COALESCE(
+        json_agg(r ORDER BY r.created_at ASC) FILTER (WHERE r.id IS NOT NULL),
+        '[]'
+      ) AS replies
+    FROM posts p
+    LEFT JOIN post_replies r ON r.post_id = p.id
+    GROUP BY p.id
+    ORDER BY p.created_at DESC
+  `;
+  try {
+    return await read();
+  } catch (error) {
+    if (!["42P01", "42703"].includes(error.code)) throw error;
+    await setup(sql);
+    return read();
+  }
 }
 
 async function getReplyDepth(sql, replyId) {
@@ -91,23 +111,14 @@ async function handleEvent(event, database) {
 
   const sql = database(connectionString);
   try {
-    await setup(sql);
     const id = Number(event.queryStringParameters?.id);
 
     if (event.httpMethod === "GET") {
-      const posts = await sql`
-        SELECT p.*,
-          COALESCE(
-            json_agg(r ORDER BY r.created_at ASC) FILTER (WHERE r.id IS NOT NULL),
-            '[]'
-          ) AS replies
-        FROM posts p
-        LEFT JOIN post_replies r ON r.post_id = p.id
-        GROUP BY p.id
-        ORDER BY p.created_at DESC
-      `;
+      const posts = await readNotes(sql);
       return response(200, { posts });
     }
+
+    await setup(sql);
 
     let body;
     try {
@@ -142,6 +153,7 @@ async function handleEvent(event, database) {
       return response(201, { reply });
     }
 
+    await setupAdminAuth(sql);
     if (!(await verifyAdminSession(sql, event))) return response(401, { error: "Admin session expired." });
 
     if (event.httpMethod === "POST" && body.action === "verify") {

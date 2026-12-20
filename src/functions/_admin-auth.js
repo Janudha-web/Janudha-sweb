@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+export const adminSessionSeconds = 30 * 60;
+
 export function hashAdminToken(token) {
   return createHash("sha256").update(String(token || "")).digest("hex");
 }
@@ -52,6 +54,7 @@ export async function verifyAdminSession(sql, event) {
   const sessions = await sql`
     SELECT id FROM admin_sessions
     WHERE token_hash=${tokenHash} AND LOWER(email)=${adminEmail} AND expires_at > NOW()
+      AND created_at > NOW() - (${adminSessionSeconds} * INTERVAL '1 second')
     LIMIT 1
   `;
   return sessions.length === 1;

@@ -2,13 +2,12 @@ import "dotenv/config";
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import { createMailer, emailSettings } from "./_email.js";
-import { adminSessionToken, hashAdminToken, setupAdminAuth, verifyAdminSession } from "./_admin-auth.js";
+import { adminSessionSeconds, adminSessionToken, hashAdminToken, setupAdminAuth, verifyAdminSession } from "./_admin-auth.js";
 
 const headers = {
   "Content-Type": "application/json",
   "Cache-Control": "no-store",
 };
-const persistentSessionSeconds = 60 * 60 * 24 * 365 * 10;
 
 const response = (statusCode, data, extraHeaders = {}) => ({
   statusCode,
@@ -65,7 +64,7 @@ async function handleEvent(event, database) {
   const adminEmail = normalizeEmail(process.env.ADMIN_EMAIL);
   const { user: mailUser, pass: mailPass } = emailSettings();
   const otpSecret = process.env.OTP_SECRET;
-  if (!connectionString || !adminEmail || !mailUser || !mailPass || !otpSecret) {
+  if (!connectionString || !adminEmail) {
     return response(500, { error: "Admin email verification is not fully configured." });
   }
 
@@ -74,6 +73,11 @@ async function handleEvent(event, database) {
     body = JSON.parse(event.body || "{}");
   } catch {
     return response(400, { error: "Invalid request." });
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return response(400, { error: "Invalid request." });
+  if ((body.action === "requestOtp" && (!mailUser || !mailPass || !otpSecret)) ||
+      (body.action === "verifyOtp" && !otpSecret)) {
+    return response(500, { error: "Admin email verification is not fully configured." });
   }
 
   const sql = database(connectionString);
@@ -169,13 +173,13 @@ async function handleEvent(event, database) {
       const tokenHash = hashAdminToken(token);
       const [session] = await sql`
         INSERT INTO admin_sessions (email, token_hash, expires_at)
-        VALUES (${email}, ${tokenHash}, NOW() + INTERVAL '10 years')
+        VALUES (${email}, ${tokenHash}, NOW() + (${adminSessionSeconds} * INTERVAL '1 second'))
         RETURNING expires_at
       `;
       return response(
         200,
         { ok: true, expiresAt: session.expires_at },
-        { "Set-Cookie": sessionCookie(event, token, persistentSessionSeconds) },
+        { "Set-Cookie": sessionCookie(event, token, adminSessionSeconds) },
       );
     }
 
