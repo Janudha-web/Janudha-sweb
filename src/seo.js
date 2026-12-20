@@ -46,7 +46,7 @@ export const seo = {
 export const privatePaths = ["/admin", "/admin/dashboard"];
 const privateSeo = {
   "/admin": { title: "Manage Content | Janudha", description: "Private portfolio content management login.", heading: "Manage content", summary: "" },
-  "/admin/dashboard": { title: "Admin Dashboard | Janudha", description: "Private notes, skills, and projects management dashboard.", heading: "Admin dashboard", summary: "" },
+  "/admin/dashboard": { title: "Admin Dashboard | Janudha", description: "Private notes, skills, projects, and education management dashboard.", heading: "Admin dashboard", summary: "" },
 };
 
 export function normalizePath(pathname) {

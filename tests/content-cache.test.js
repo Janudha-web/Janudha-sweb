@@ -92,3 +92,19 @@ test("failed requests can retry, and blocked or corrupt storage never blocks loa
   const corrupt = createContentCache({ storage: () => ({ getItem: () => "invalid JSON" }), fetcher: async () => Response.json({ skills: [] }) });
   assert.deepEqual(await corrupt.load("skills"), []);
 });
+
+test("education reads use the education endpoint and admin changes replace cached cards", async () => {
+  let requests = 0;
+  const cache = createContentCache({ storage: () => null, fetcher: async url => {
+    requests++;
+    assert.equal(url, "/.netlify/functions/portfolio-content?type=education");
+    return Response.json({ education: [{ id: "education-1", title: "Degree", period: "2024 – Present", institution: "University" }] });
+  } });
+  const items = await cache.load("education");
+  assert.equal(items[0].title, "Degree");
+  cache.write("education", [{ ...items[0], title: "Updated degree" }]);
+  assert.equal((await cache.load("education"))[0].title, "Updated degree");
+  cache.write("education", []);
+  assert.deepEqual(await cache.load("education"), []);
+  assert.equal(requests, 1);
+});

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Menu, X, Mail, Phone, Linkedin, MapPin, ArrowRight, Brain, Database, Layers3, Users, TrainFront, Leaf, Film, Server, CheckCircle2, Send, Code2, ChartNoAxesCombined, Briefcase, Globe } from "lucide-react";
-import { profile, education, references } from "./profile";
+import { profile, references } from "./profile";
 import { usePortfolioContent } from "./usePortfolioContent";
 import { prefetchContentForPath } from "./content-cache";
 import "./portfolio.css";
@@ -24,6 +24,28 @@ export function ProjectCard({ project, index = 0 }) {
     <ProjectVisual index={project.visual ?? 0} project={project}/>
     <div className="project-story"><p className="section-kicker">{String(index + 1).padStart(2, "0")} / {project.category}</p><h2>{project.title}</h2><p>{project.description}</p><ul className="project-tags">{project.tags.map(tag => <li key={tag}>{tag}</li>)}</ul><TextLink to="/contact">Let’s talk about this project</TextLink></div>
   </article>;
+}
+
+export function EducationCard({ item, featured = false }) {
+  if (!featured) return <article className="education-card">
+    <p className="education-date">{item.period}</p><h3>{item.title}</h3><p>{item.institution}</p>{item.detail && <span>{item.detail}</span>}
+  </article>;
+  const badgeParts = item.badge?.split("×") || [];
+  return <article className="degree-feature">
+    <span className="degree-year">{[item.status, item.period].filter(Boolean).join(" · ")}</span>
+    <h3>{item.title}</h3><p>{item.institution}</p>
+    {item.detail && <p className="degree-detail">{item.detail}</p>}
+    {item.badge && <span className="degree-badge">{badgeParts.length === 2 ? <>{badgeParts[0].trim()}<span>×</span>{badgeParts[1].trim()}</> : item.badge}</span>}
+  </article>;
+}
+
+export function EducationSection({ items }) {
+  if (!items.length) return null;
+  return <section id="education" className="education-section"><div className="portfolio-container">
+    <div className="section-heading"><div><p className="section-kicker">My foundation</p><h2>Learning with purpose.</h2></div></div>
+    <EducationCard item={items[0]} featured/>
+    {items.length > 1 && <div className="education-grid">{items.slice(1).map(item => <EducationCard key={item.id} item={item}/>)}</div>}
+  </div></section>;
 }
 
 export function Header() {
@@ -99,9 +121,10 @@ function PageIntro({ label, children, description }) {
 }
 
 export function About() {
+  const education = usePortfolioContent("education");
   return <main className="portfolio-main"><PageIntro label="A little about me" description="A curious mind, a practical approach, and a growing passion for business analysis.">Janudha<br/><span className="gradient-text">Kendangamuwa.</span></PageIntro>
     <section className="portfolio-container biography"><div className="biography-photo"><img src="/janudha-profile.jpg" width="293" height="327" alt="Janudha Kendangamuwa"/><span>Kuruwita, Sri Lanka</span></div><div><h2>Where business<br/>meets possibility.</h2><p>{profile.summary}</p><p>I’m seeking a business analyst internship where I can apply analytical thinking, problem-solving, and leadership. My background in computer system design helps me connect business challenges with practical technology solutions.</p><p>I value clear communication, thoughtful planning, and teams that learn together. I aim to contribute with a resourceful, innovative, and flexible approach.</p><div className="language-note"><span>Languages</span><strong>English & Sinhala</strong></div></div></section>
-    <section className="education-section"><div className="portfolio-container"><div className="section-heading"><div><p className="section-kicker">My foundation</p><h2>Learning with purpose.</h2></div></div><article className="degree-feature"><span className="degree-year">Fourth year · {education[0].period}</span><h3>{education[0].title}</h3><p>{education[0].institution}</p><span className="degree-badge">NIBM <span>×</span> Coventry University</span></article><div className="education-grid">{education.slice(1).map(item=><article key={item.title}><p className="education-date">{item.period}</p><h3>{item.title}</h3><p>{item.institution}</p><span>{item.detail}</span></article>)}</div></div></section>
+    <EducationSection items={education}/>
     <section className="portfolio-container reference-section"><p className="section-kicker">Professional references</p><h2>People who can<br/>share a perspective.</h2><div className="reference-grid">{references.map(item=><article key={item.name}><div className="reference-avatar">{item.name.split(" ").map(x=>x[0]).join("")}</div><h3>{item.name}</h3><p>{item.role}</p><span>{item.organization}</span></article>)}</div><p className="small-note">Reference contact details are available on request.</p></section><Invitation/>
   </main>;
 }

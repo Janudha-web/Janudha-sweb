@@ -162,6 +162,10 @@
 .language-note span { color: #8c8c94; }
 .language-note strong { font-weight: 500; }
 .education-section { background: #f5f5f7; padding: 85px 0; }
+#education { scroll-margin-top: 75px; }
+.education-card, .degree-feature { overflow-wrap: anywhere; }
+.education-card > span, .degree-detail { white-space: pre-line; }
+.admin-content-preview .education-grid { grid-template-columns: 1fr; background: #f5f5f7; padding: 20px; border-radius: 24px; }
 .degree-feature { padding: 48px; background: #102238; color: white; border-radius: 28px; position: relative; overflow: hidden; }
 .degree-year { font-size: 12px; color: #a1b5ce; }
 .degree-feature h3 { font-size: clamp(28px,3.4vw,44px); line-height: 1.13; letter-spacing: -.035em; max-width: 680px; margin-top: 25px; font-weight: 600; }

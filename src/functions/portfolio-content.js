@@ -2,7 +2,7 @@ import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import { verifyAdminSession } from "./_admin-auth.js";
-import { defaultContent, skillIconOptions, sortContent } from "../content-model.js";
+import { contentTypes, defaultContent, skillIconOptions, sortContent } from "../content-model.js";
 
 const response = (statusCode, data) => ({
   statusCode,
@@ -41,6 +41,12 @@ export function validateContent(type, body) {
     if (!skillIconOptions.includes(body.icon)) throw new Error("Choose a valid skill icon.");
     result.icon = body.icon;
     result.theme = choice(body.theme, "card color", 3);
+  } else if (type === "education") {
+    result.period = text(body.period, "Period", 160);
+    result.institution = text(body.institution, "Institution", 300);
+    result.detail = text(body.detail ?? "", "Description", 3000, false);
+    result.status = text(body.status ?? "", "Study status", 100, false);
+    result.badge = text(body.badge ?? "", "Badge", 200, false);
   } else {
     result.category = text(body.category, "Category", 160);
     result.description = text(body.description, "Description", 5000);
@@ -133,7 +139,7 @@ async function reorderContent(sql, type, ids) {
 export function createPortfolioContentHandler({ database = neon } = {}) {
   return async event => {
     const type = event.queryStringParameters?.type;
-    if (!["skills", "projects"].includes(type)) return response(400, { error: "Choose skills or projects." });
+    if (!contentTypes.includes(type)) return response(400, { error: "Choose skills, projects, or education." });
     if (!["GET", "POST", "PUT", "DELETE"].includes(event.httpMethod)) return response(405, { error: "Method not allowed." });
     const connectionString = process.env.NEON_DB_URL || process.env.DATABASE_URL || process.env.POSTGRES_URL;
     if (!connectionString) return response(503, { error: "Database connection is not configured." });

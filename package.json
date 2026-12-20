@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build && node scripts/generate-static-pages.mjs",
     "preview": "vite preview",
-    "test": "node --test tests/contact.test.js tests/portfolio.test.js tests/notes.test.js tests/content-cache.test.js tests/admin-auth.test.js",
+    "test": "node --test tests/contact.test.js tests/portfolio.test.js tests/notes.test.js tests/content-cache.test.js tests/admin-auth.test.js tests/education-render.test.js",
     "check:loading": "node scripts/measure-loading.mjs",
     "test:integration": "RUN_DB_INTEGRATION=1 node --test tests/notes.integration.test.js",
     "check:email": "node src/test-email.js"

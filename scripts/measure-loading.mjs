@@ -4,6 +4,7 @@ const paths = [
   ["Notes", "/.netlify/functions/posts"],
   ["Projects", "/.netlify/functions/portfolio-content?type=projects"],
   ["Skills", "/.netlify/functions/portfolio-content?type=skills"],
+  ["Education", "/.netlify/functions/portfolio-content?type=education"],
 ];
 for (const [page, path] of paths) {
   const started = performance.now();

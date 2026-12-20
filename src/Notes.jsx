@@ -7,7 +7,7 @@ import {
   Bold, Italic, Heading1, Heading2, Table2, ImagePlus, Send, MessageCircle,
   LoaderCircle, Pencil, Trash2, LockKeyhole, Plus, X, LogOut, ShieldCheck, Mail, KeyRound,
   ChevronDown, BookOpen, Code2, Youtube, AlignLeft, AlignCenter, AlignRight,
-  List, ListOrdered, Search, Layers3, Briefcase,
+  List, ListOrdered, Search, Layers3, Briefcase, GraduationCap,
 } from "lucide-react";
 import AdminContent from "./AdminContent";
 
@@ -1197,6 +1197,7 @@ export function AdminNotes() {
     ["comments", MessageCircle, "Comments"],
     ["skills", Layers3, "Manage skills"],
     ["projects", Briefcase, "Manage projects"],
+    ["education", GraduationCap, "Manage education"],
   ];
 
   return <main className="page-enter min-h-screen bg-mist">
@@ -1226,8 +1227,8 @@ export function AdminNotes() {
 
       <section className="min-w-0 px-5 py-8 md:px-8 lg:px-10 lg:py-12">
         <div className="mx-auto max-w-[1080px]">
-          {!["skills", "projects"].includes(adminView) && (state.error || state.message) && <div className={`mb-6 rounded-2xl px-5 py-4 text-sm ${state.error ? "bg-red-50 text-red-600" : "bg-green-50 text-green-700"}`}>{state.error || state.message}</div>}
-          {["skills", "projects"].includes(adminView) && <AdminContent key={adminView} type={adminView}/>}
+          {!["skills", "projects", "education"].includes(adminView) && (state.error || state.message) && <div className={`mb-6 rounded-2xl px-5 py-4 text-sm ${state.error ? "bg-red-50 text-red-600" : "bg-green-50 text-green-700"}`}>{state.error || state.message}</div>}
+          {["skills", "projects", "education"].includes(adminView) && <AdminContent key={adminView} type={adminView}/>}
 
           {adminView === "create" && <>
             <div className="mb-8">

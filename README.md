@@ -30,13 +30,15 @@ Netlify publishes `dist` and runs functions from `src/functions`, as configured 
 - The Google Search Console verification meta tag is included in `index.html`. After verifying the Netlify URL-prefix property, submit `https://janudha.netlify.app/sitemap.xml`.
 - Reference contact details from the résumé are not published. Project repository links can be added once Janudha supplies them.
 
-## Notes, skills, projects, and admin
+## Notes, skills, projects, education, and admin
 
 - Public feed: `/notes` (old `/posts` links redirect here)
 - Admin login: `/admin`
 - Protected dashboard: `/admin/dashboard`
 
 The dashboard sidebar includes **Manage skills** and **Manage projects**, alongside the existing Notes tools. Create, edit, preview, and delete skill cards and projects there. Skill cards support a title, description, skill list (one per line), icon, card color, and display order. Projects support a title, category, description, tags, programming languages, display order, an uploaded image or HTTPS image URL, and an image description. Without an image, a project uses one of the original illustrations. Lower display orders appear first; the public cards keep their existing responsive layouts. Skills and featured projects on the homepage also use the managed content.
+
+**Manage education** controls the education section of `/about`. Add, edit, preview, delete, and reorder qualifications, courses, and school entries. Each entry supports a title, period, institution, optional description, study status, and badge. The first entry uses the existing featured qualification design with its own status and badge; remaining entries use the existing card grid. Existing education records are seeded once from `src/profile.js`. Deleting every entry hides the section without restoring the defaults. Education uses the same 30-minute admin session, public caching, and position controls as skills and projects; the About page prefetches it on navigation hover/focus/touch.
 
 The `portfolio_collections` and `portfolio_entries` tables are created automatically in the same Neon database as Notes. Each collection is seeded once from `src/profile.js`, preserving the initial content and designs. Deleting every item leaves that collection empty. The browser loads the saved content on page visits; prerendered HTML and offline fallback content use the résumé defaults from `src/profile.js`. Managed content changes do not require a rebuild for browser visitors, while changes to prerendered defaults still require a build. Project uploads reuse the existing authenticated Cloudinary upload service and its configuration.
 

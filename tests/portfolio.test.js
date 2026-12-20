@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { createPortfolioContentHandler } from "../src/functions/portfolio-content.js";
 import { setupAdminAuth, hashAdminToken } from "../src/functions/_admin-auth.js";
-import { defaultContent, moveContent } from "../src/content-model.js";
+import { contentTypes, defaultContent, moveContent } from "../src/content-model.js";
 
 const data = response => JSON.parse(response.body);
 
@@ -32,7 +32,7 @@ test("portfolio content uses PostgreSQL persistence and the existing admin sessi
   const admin = (type, method, body, id) => call(type, method, body, id, "valid-test-session");
 
   await t.test("public reads seed existing content exactly once", async () => {
-    for (const type of ["skills", "projects"]) {
+    for (const type of contentTypes) {
       const response = await call(type);
       assert.equal(response.statusCode, 200, response.body);
       assert.deepEqual(data(response)[type], defaultContent(type));
@@ -41,8 +41,8 @@ test("portfolio content uses PostgreSQL persistence and the existing admin sessi
     }
   });
 
-  await t.test("initialized skills and projects each need one read and no schema setup", async () => {
-    for (const type of ["skills", "projects"]) {
+  await t.test("initialized collections each need one read and no schema setup", async () => {
+    for (const type of contentTypes) {
       queries.length = 0;
       assert.equal((await call(type)).statusCode, 200);
       assert.equal(queries.length, 1);
@@ -54,13 +54,13 @@ test("portfolio content uses PostgreSQL persistence and the existing admin sessi
     await sql`INSERT INTO admin_sessions (email, token_hash, expires_at) VALUES
       ('admin@example.com', ${hashAdminToken("expired")}, NOW() - INTERVAL '1 hour'),
       ('someone@example.com', ${hashAdminToken("wrong-admin")}, NOW() + INTERVAL '1 hour')`;
-    for (const type of ["skills", "projects"]) {
+    for (const type of contentTypes) {
       for (const method of ["POST", "PUT", "DELETE"]) {
         for (const token of ["", "invalid", "expired", "wrong-admin"]) {
           assert.equal((await call(type, method, defaultContent(type)[0], "missing", token)).statusCode, 401);
         }
       }
-      assert.equal(data(await call(type))[type].length, 4);
+      assert.equal(data(await call(type))[type].length, defaultContent(type).length);
     }
   });
 
@@ -100,19 +100,52 @@ test("portfolio content uses PostgreSQL persistence and the existing admin sessi
     assert.equal((await admin("skills", "DELETE", undefined, "project-1")).statusCode, 404);
     assert.equal((await admin("projects", "PUT", defaultContent("projects")[0], "missing")).statusCode, 404);
     assert.equal(data(await call("projects")).projects.length, 4);
+    assert.equal((await admin("education", "PUT", defaultContent("education")[0], "project-1")).statusCode, 404);
+    assert.equal((await admin("skills", "DELETE", undefined, "education-1")).statusCode, 404);
   });
 
-  await t.test("projects and skills can move to the top, bottom, and arbitrary positions", async () => {
-    for (const type of ["skills", "projects"]) {
+  await t.test("education qualifications and featured labels support creation, editing, clearing, and deletion", async () => {
+    const input = { title: "New qualification", period: "2025 – 2026", institution: "Example University", detail: "Course details.", status: "Completed", badge: "Example University × Partner", sortOrder: 0 };
+    const created = await admin("education", "POST", { ...input, id: "project-1", tags: ["ignored"] });
+    assert.equal(created.statusCode, 201, created.body);
+    const item = data(created).item;
+    assert.notEqual(item.id, "project-1");
+    assert.ok(!("tags" in item));
+    assert.deepEqual(data(await call("education")).education[0], item);
+    const updated = await admin("education", "PUT", { ...item, title: "Updated qualification", period: "2026 – Present", institution: "Updated University", detail: "Updated course details.", status: "In progress", badge: "Updated badge", sortOrder: 10 }, item.id);
+    assert.equal(updated.statusCode, 200, updated.body);
+    assert.deepEqual(data(await call("education")).education.at(-1), data(updated).item);
+    const cleared = await admin("education", "PUT", { title: "Updated qualification", period: "2026 – Present", institution: "Updated University", sortOrder: 10 }, item.id);
+    assert.equal(cleared.statusCode, 200, cleared.body);
+    assert.equal(data(cleared).item.detail, "");
+    assert.equal(data(cleared).item.status, "");
+    assert.equal(data(cleared).item.badge, "");
+    assert.equal((await admin("education", "DELETE", undefined, item.id)).statusCode, 200);
+    assert.equal(data(await call("education")).education.length, 5);
+  });
+
+  await t.test("education rejects missing, invalid, and oversized fields", async () => {
+    const original = data(await call("education")).education;
+    const entry = defaultContent("education")[0];
+    for (const changes of [{ title: "" }, { period: " " }, { institution: "" }, { period: "x".repeat(161) }, { institution: "x".repeat(301) }, { detail: "x".repeat(3001) }, { status: "x".repeat(101) }, { badge: "x".repeat(201) }, { period: [] }, { institution: {} }, { detail: 12 }, { sortOrder: -1 }]) {
+      const invalid = await admin("education", "POST", { ...entry, ...changes });
+      assert.equal(invalid.statusCode, 400, invalid.body);
+    }
+    assert.deepEqual(data(await call("education")).education, original);
+  });
+
+  await t.test("projects, skills, and education can move to the top, bottom, and arbitrary positions", async () => {
+    for (const type of contentTypes) {
       const original = data(await call(type))[type];
-      const [a, b, c, d] = original.map(item => item.id);
-      for (const ids of [[d, a, b, c], [a, b, c, d], [b, c, a, d], [b, a, c, d], [d, c, b, a]]) {
+      const allIds = original.map(item => item.id);
+      const [a, b, c, ...tail] = allIds;
+      for (const ids of [[allIds.at(-1), ...allIds.slice(0, -1)], allIds, [b, c, a, ...tail], [b, a, c, ...tail], [...allIds].reverse()]) {
         const saved = await admin(type, "POST", { action: "reorder", ids });
         assert.equal(saved.statusCode, 200, saved.body);
         assert.deepEqual(data(saved)[type].map(item => item.id), ids);
         const publicItems = data(await call(type))[type];
         assert.deepEqual(publicItems.map(item => item.id), ids);
-        assert.deepEqual(publicItems.map(item => item.sortOrder), [1, 2, 3, 4]);
+        assert.deepEqual(publicItems.map(item => item.sortOrder), original.map((_, index) => index + 1));
         for (const item of publicItems) {
           const before = original.find(entry => entry.id === item.id);
           assert.deepEqual(item, { ...before, sortOrder: item.sortOrder }, "reordering preserves content and images");
@@ -120,12 +153,12 @@ test("portfolio content uses PostgreSQL persistence and the existing admin sessi
       }
       const reloadedHandler = createPortfolioContentHandler({ database: () => sql });
       const reloaded = await reloadedHandler({ httpMethod: "GET", queryStringParameters: { type } });
-      assert.deepEqual(data(reloaded)[type].map(item => item.id), [d, c, b, a]);
+      assert.deepEqual(data(reloaded)[type].map(item => item.id), [...allIds].reverse());
     }
   });
 
   await t.test("reordering requires a valid admin session", async () => {
-    for (const type of ["skills", "projects"]) {
+    for (const type of contentTypes) {
       const before = data(await call(type))[type];
       for (const token of ["", "invalid", "expired", "wrong-admin"]) {
         const denied = await call(type, "POST", { action: "reorder", ids: before.map(item => item.id).reverse() }, undefined, token);
@@ -136,7 +169,7 @@ test("portfolio content uses PostgreSQL persistence and the existing admin sessi
   });
 
   await t.test("invalid or stale reorder lists cannot partially change the collection", async () => {
-    for (const type of ["skills", "projects"]) {
+    for (const type of contentTypes) {
       const before = data(await call(type))[type];
       const ids = before.map(item => item.id);
       for (const invalid of [undefined, null, "invalid", [1], [ids[0], ids[0]], ["'; DROP TABLE portfolio_entries;--"], Array(10001).fill(ids[0])]) {
@@ -191,7 +224,7 @@ test("portfolio content uses PostgreSQL persistence and the existing admin sessi
   });
 
   await t.test("deleting every entry stays empty on subsequent reads", async () => {
-    for (const type of ["skills", "projects"]) {
+    for (const type of contentTypes) {
       for (const item of data(await call(type))[type]) assert.equal((await admin(type, "DELETE", undefined, item.id)).statusCode, 200);
       const emptyReorder = await admin(type, "POST", { action: "reorder", ids: [] });
       assert.equal(emptyReorder.statusCode, 200, emptyReorder.body);

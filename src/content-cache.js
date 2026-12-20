@@ -2,6 +2,7 @@ const resources = {
   notes: { url: "/.netlify/functions/posts", field: "posts" },
   skills: { url: "/.netlify/functions/portfolio-content?type=skills", field: "skills" },
   projects: { url: "/.netlify/functions/portfolio-content?type=projects", field: "projects" },
+  education: { url: "/.netlify/functions/portfolio-content?type=education", field: "education" },
 };
 
 // Public content only. Never store authentication or private admin responses.
@@ -80,6 +81,7 @@ export function createContentCache({ fetcher = (...args) => fetch(...args), now 
 export const contentCache = createContentCache();
 
 export function prefetchContentForPath(path) {
-  const key = path.split(/[?#]/)[0].replace(/^\//, "");
+  const route = path.split(/[?#]/)[0].replace(/^\//, "");
+  const key = route === "about" ? "education" : route;
   if (resources[key]) void contentCache.load(key).catch(() => {});
 }
